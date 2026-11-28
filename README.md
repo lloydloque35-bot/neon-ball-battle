@@ -26,7 +26,7 @@ npm run owner -- create --username You    # the ONLY way to create the admin/own
 ```
 
 Full setup, Stripe sandbox and going-live checklist, backups and recovery: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
-Version **2.9.0**. Reality vs Absolute: **[docs/REALITY-2.9.0.md](docs/REALITY-2.9.0.md)** (QA: [docs/QA-2.9.0.md](docs/QA-2.9.0.md)). Anti Ball limited edition: **[docs/ANTI-BALL-LE-2.8.0.md](docs/ANTI-BALL-LE-2.8.0.md)**. Battle Pass & coin packs: **[docs/BATTLEPASS-2.7.0.md](docs/BATTLEPASS-2.7.0.md)**. Security and anti-cheat design: **[docs/SECURITY.md](docs/SECURITY.md)**. Online PvP: **[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)**. What's done: **[docs/CHECKLIST.md](docs/CHECKLIST.md)**.
+Version **2.10.0**. The Arena God Ball and the Arena Creator: **[docs/ARENA-GOD-2.10.0.md](docs/ARENA-GOD-2.10.0.md)** (QA: [docs/QA-2.10.0.md](docs/QA-2.10.0.md)). Reality vs Absolute: **[docs/REALITY-2.9.0.md](docs/REALITY-2.9.0.md)** (QA: [docs/QA-2.9.0.md](docs/QA-2.9.0.md)). Anti Ball limited edition: **[docs/ANTI-BALL-LE-2.8.0.md](docs/ANTI-BALL-LE-2.8.0.md)**. Battle Pass & coin packs: **[docs/BATTLEPASS-2.7.0.md](docs/BATTLEPASS-2.7.0.md)**. Security and anti-cheat design: **[docs/SECURITY.md](docs/SECURITY.md)**. Online PvP: **[docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)**. What's done: **[docs/CHECKLIST.md](docs/CHECKLIST.md)**.
 
 ## Gameplay
 - Balls bounce on their own. Collisions deal damage based on attack, impact speed and defence, and **HP is shown inside each ball**.
@@ -61,6 +61,12 @@ Version **2.9.0**. Reality vs Absolute: **[docs/REALITY-2.9.0.md](docs/REALITY-2
     - The **REALITY COLLISION ZONE** arena.
     - The secret cosmic boss **THE FRACTURED ARCHON** (3 phases, co-op).
     - **God Mastery** (looks only), the **Supreme God Collection** (search, sort, filters), a lobby showcase and the in-battle **Fate Notebook**.
+  - **NEW 2.10.0 — THE ARENA GOD BALL** ([docs/ARENA-GOD-2.10.0.md](docs/ARENA-GOD-2.10.0.md)):
+    - A new **Transcendent Exclusive** ball, **PHP 999** (verified payment only), title **THE MASTER OF BATTLE REALMS**.
+    - 5 abilities × 3 form versions + the final-form ability **REALITY ARENA REWRITE**, the passive **OWNER OF ALL ARENAS**, the ultimates **THE INFINITE BATTLEFIELD** and **THE LAST ARENA STANDING**, 3 forms.
+    - **🏟 Arena Creator** for everyone: build arenas, save them, share 7-letter codes, like them, the arena ranking, the Secret Dimension theme.
+    - For owners: bigger arenas, 2 exclusive themes, guardian orbs, Arena God rooms (invite-only, spectators), **Dimensional Invitations** (accept / decline), **Arena Boss Raids**.
+    - **👁 Watch a match** (spectators, read-only).
   - **2.8.0 — ANTI BALL: LIMITED EDITION** ([docs/ANTI-BALL-LE-2.8.0.md](docs/ANTI-BALL-LE-2.8.0.md)): 100 copies worldwide, serials ANTI-001 … ANTI-100, PHP 999, never restocked; a new defensive-counter kit (Null Core, Skill Rejection, Adaptive Matrix, Counter Pulse, Null Zone, Mirror Protocol, System Override, Absolute Resistance, ultimate ANTI EXISTENCE), passive Adaptive Null, the NULL ASCENSION transformation and Anti Ball Mastery (looks only).
   - **2.7.0 — BATTLE PASS & COIN PACKS** ([docs/BATTLEPASS-2.7.0.md](docs/BATTLEPASS-2.7.0.md)):
     - 🎫 Battle Pass PHP 299 (one-time): God of Chaos, God of War, AI Tech and Solar Eclipse, owned forever. Players who already played them keep them.
@@ -125,6 +131,8 @@ gods2.js                             2.3.0 Premium God Balls, the Infinite Void,
 anti.js                              2.8.0 Anti Ball limited edition kit, Adaptive Null, NULL ASCENSION, mastery (also loaded by the server)
 reality.js                           2.9.0 Reality Gods, Reality Clash, God Synergy, Reality Collision Zone, Fractured Archon, God Mastery (also loaded by the server)
 reality_ui.js                        2.9.0 lobby showcase, Supreme God Collection, Reality Gods shop, Fate Notebook, clash button (browser only)
+arena.js                             2.10.0 The Arena God Ball, custom arenas (blueprints), the duel dimension (also loaded by the server)
+arena_ui.js                          2.10.0 Arena God showcase / inspect / shop card, Arena Creator, rooms, invitations, spectator view (browser only)
 store.js                             2.7.0 shop screen: Battle Pass and coin packs (browser only)
 anti_ui.js                           2.8.0 Anti Ball shop showcase, serial number, mastery, owner panel (browser only)
 online.js                            accounts, cloud save, premium, rankings, fusion, owner dashboard UI
@@ -135,6 +143,7 @@ server/                              Node game server (no dependencies)
   billing.js                         Stripe subscription + signed webhooks
   shop.js                            Premium God Shop: QR payments (owner-approved) + PayMongo checkout (verified server-side)
   reality.js                         2.9.0: 50,000-coin purchases (atomic), God Mastery, the Fractured Archon's unlock and rewards
+  arena.js                           2.10.0: saved arenas, share codes, likes, the arena ranking, the Secret Dimension count
   admin.js                           owner-only API
   pvp.js ws.js                       online PvP: matchmaking, rooms, lockstep relay (WebSocket)
   core.js                            loads script.js + supreme.js + gods.js + gods2.js headlessly for server-side replays

@@ -79,7 +79,7 @@ const Online = {
   async post(path, body) { const r = await API.post(path, body); if (r.save) this.applySave(r.save); return r; },
   /* battles: the server issues the ticket and verifies the result */
   async startBattle(S) {
-    const r = await API.post('/api/battle/start', { mode: S.mode, ball: S.ball, enemy: S.enemy, ally: S.ally, difficulty: S.difficulty, ffaCount: S.ffaCount, boss: S.boss, infinite: S.infinite, dummy: S.dummy, manual: S.manual, trial: !!S.trial, arena: S.arena === 'collision' ? 'collision' : undefined, ...(S.adminTest ? { adminTest: true, startForm: S.startForm | 0 } : {}), ...(S.godTest ? { godTest: true, startForm: S.startForm | 0 } : {}) });
+    const r = await API.post('/api/battle/start', { mode: S.mode, ball: S.ball, enemy: S.enemy, ally: S.ally, difficulty: S.difficulty, ffaCount: S.ffaCount, boss: S.boss, infinite: S.infinite, dummy: S.dummy, manual: S.manual, trial: !!S.trial, arena: S.arena === 'collision' ? 'collision' : undefined, arenaCode: S.arenaCode || undefined, blueprint: !S.arenaCode && S.blueprint ? S.blueprint : undefined, ...(S.adminTest ? { adminTest: true, startForm: S.startForm | 0 } : {}), ...(S.godTest ? { godTest: true, startForm: S.startForm | 0 } : {}) });
     return r.ticket;
   },
   async tourStart(S) { return (await API.post('/api/tournament/start', { ball: S.ball, difficulty: S.difficulty })).tour; },
@@ -312,7 +312,7 @@ Object.assign(UI, {
         const sw = c.color === 'celestial' ? h('i', { class: 'swatch', style: { background: 'linear-gradient(90deg,#ffd54f,#fffde7,#b388ff)' } }) : c.color && c.color !== 'rainbow' ? h('i', { class: 'swatch', style: { background: c.color } }) : c.tint ? h('i', { class: 'swatch', style: { background: c.tint } }) : null;
         row.append(have
           ? h('button', { class: 'opt' + (on ? ' active' : ''), onclick: () => act(() => Online.post('/api/cosmetics/equip', { slot, id: c.id }), () => this.render_profile()) }, sw, (c.exclusive ? '👑 ' : c.premium ? '★ ' : '') + c.name)
-          : c.exclusive ? h('button', { class: 'opt locked', onclick: () => this.show('godshop') }, sw, '👑 ' + c.name + ' (God of Absolute owners)')
+          : c.exclusive ? h('button', { class: 'opt locked', onclick: () => this.show('godshop') }, sw, '👑 ' + c.name + ({ mastery29: ' (God Mastery 10)', archon: ' (defeat THE FRACTURED ARCHON)' }[c.exclusive] || ` (${(getBall(c.exclusive) || { name: 'God of Absolute' }).name} owners)`))
           : c.premium ? h('button', { class: 'opt locked', onclick: () => this.show('membership') }, sw, '★ ' + c.name + ' (Premium)')
             : h('button', { class: 'opt', onclick: () => act(() => Online.post('/api/cosmetics/buy', { id: c.id }), () => this.render_profile()) }, sw, `${c.name} — 🪙 ${fmtNum(c.price)}`));
       }
@@ -410,7 +410,7 @@ Object.assign(UI, {
     for (const p of r.list) {
       const b = getBall(p.avatar) || getBall('fire');
       tbl.append(h('tr', { class: (Online.active && p.username === Online.me.user.username) ? 'me' : '', onclick: () => this.publicProfile(p.username), style: { cursor: 'pointer' } },
-        h('td', {}, p.rank <= 3 ? ['🥇', '🥈', '🥉'][p.rank - 1] : p.rank), h('td', {}, ballCanvas(b, 32, { small: true })), h('td', {}, p.username, p.premium ? h('span', { class: 'badge-premium sm' }, '★') : '', p.editions && p.editions.godofabsolute ? h('span', { class: 'abs-badge', title: 'GOD OF ABSOLUTE owner' }, '👑 #' + String(p.editions.godofabsolute).padStart(3, '0')) : ''),
+        h('td', {}, p.rank <= 3 ? ['🥇', '🥈', '🥉'][p.rank - 1] : p.rank), h('td', {}, ballCanvas(b, 32, { small: true })), h('td', {}, p.username, p.premium ? h('span', { class: 'badge-premium sm' }, '★') : '', p.editions && p.editions.godofabsolute ? h('span', { class: 'abs-badge', title: 'GOD OF ABSOLUTE owner' }, '👑 #' + String(p.editions.godofabsolute).padStart(3, '0')) : '', p.arenaGod ? h('span', { class: 'abs-badge', title: 'MASTER OF BATTLE REALMS (owner of THE ARENA GOD BALL)', style: { background: 'linear-gradient(90deg,#9c4dff,#ffd54f)', color: '#120424' } }, '🏟') : ''),
         h('td', {}, p.level), h('td', {}, fmtNum(p.rp)), h('td', {}, p.wins), h('td', {}, p.losses), h('td', {}, p.tourneyWins)));
     }
     body.append(r.list.length ? h('div', { style: { overflowX: 'auto' } }, tbl) : h('p', { class: 'muted' }, 'No ranked players yet. Win a verified battle to appear here!'), h('p', { class: 'muted small' }, r.note));
@@ -632,6 +632,8 @@ class LockstepNet {
     if (type === 'm') { this.localManual = !!a; this.pending.push(['m', a ? 1 : 0]); if (!a) this.lastSteer = '0,0,0'; }
     else if (type === 'k') this.pending.push(['k', Math.max(0, Math.min(11, a | 0))]);
     else if (type === 'u') this.pending.push(['u', 0]);
+    else if (type === 't') this.pending.push(['t', Math.max(0, Math.min(9999, a | 0))]);   // 2.9.0 Fate Notebook target (fixed in 2.10.0: it was not sent online)
+    else if (type === 'c') this.pending.push(['c', 0]);                                       // 2.9.0 Reality Clash press (same fix)
   }
   /* owner console (ADMIN DELETE): ['x', cmd, targetId, v1, v2], validated by the engine and the server */
   adminCmd(a) { if (!this.dead && this.pending.length < 20 && Array.isArray(a) && a.length === 4) this.pending.push(['x', ...a.map(v => Math.max(-1000, Math.min(1000, v | 0)))]); }

@@ -87,6 +87,11 @@ function register(app, S) {
       case 'go': return startRoom(p);
       case 'seek': return seekFromRoom(p);
       case 'leave': leaveLobby(p); return send(p, { t: 'idle', ...lobbyInfo() });
+      case 'spectate': return spectate(p, m);                 // 2.10.0 ARENA SPECTATOR MODE
+      case 'unwatch': return unwatch(p);
+      case 'challenge': return challenge(p, m);               // 2.10.0 DIMENSIONAL INVITATION (always needs the other player's consent)
+      case 'challenge_reply': return challengeReply(p, m);
+      case 'challenge_cancel': return challengeCancel(p);
       case 'f': return onFrame(p, m);
       case 'end': return p.match && p.match.players[p.slot] === p ? dropSlot(p.match, p.slot, 'ended') : undefined;
       case 'quit': return p.match && p.match.players[p.slot] === p ? dropSlot(p.match, p.slot, 'quit') : undefined;
@@ -96,6 +101,8 @@ function register(app, S) {
 
   function onClose(p) {
     if (conns.get(p.user.id) === p) conns.delete(p.user.id);
+    unwatch(p); challengeCancel(p);
+    for (const [id, c] of challenges) if (c.to === p) expireChallenge(id, 'disconnected');
     leaveLobby(p);
     if (p.match && !p.match.finishing && p.match.players[p.slot] === p) dropSlot(p.match, p.slot, 'disconnect');
   }
@@ -185,12 +192,22 @@ function register(app, S) {
     // 2.9.0: a co-op room can fight THE FRACTURED ARCHON (if the host has found it); any room can use the REALITY COLLISION ZONE
     const archon = mode === 'coop' && m.boss === 'archon';
     if (archon && !(S.reality && S.reality.archonUnlockedFor(p.user))) return err(p, 'THE FRACTURED ARCHON is still sealed for you. Win 3 Boss Battles (or own a Reality God) first.');
-    const room = { code, mode, host: p, members: [p], at: now(), archon, arena: archon || m.arena === 'collision' ? 'collision' : null }; rooms.set(code, room);
+    // 2.10.0: Arena God owners host rooms in their own custom arenas (their rules and countdown), can make them invite-only,
+    // allow spectators, and open ARENA BOSS RAID rooms (up to 4 friends vs one boss). The host starts the match.
+    const ag = !!(S.arena10 && S.arena10.rightsOf(p.user).owner);
+    if ((m.arenaCode || mode === 'raid' || m.invite) && !ag) return err(p, 'Only owners of THE ARENA GOD BALL can host custom-arena, invite-only and raid rooms.');
+    let blueprint = null, arenaInfo = null;
+    if (m.arenaCode) { try { const A = S.arena10.loadForBattle(m.arenaCode); blueprint = A.bp; arenaInfo = { code: A.row.code, name: A.row.name, theme: A.row.theme, id: A.row.id }; } catch (e) { return err(p, e.message); } }
+    const invite = Array.isArray(m.invite) ? [...new Set(m.invite.map(x => String(x || '').trim().toLowerCase()).filter(Boolean))].slice(0, 8) : null;
+    const raidBoss = mode === 'raid' ? (S.reality && S.reality.archonUnlockedFor(p.user) && m.boss === 'archon' ? 'fracturedarchon' : 'ancientgod') : null;
+    const room = { code, mode, host: p, members: [p], at: now(), archon: archon || raidBoss === 'fracturedarchon', arena: archon || m.arena === 'collision' ? 'collision' : null,
+      blueprint, arenaInfo, invite: invite && invite.length ? invite : null, spectators: !!m.spectators, manual: !!blueprint || mode === 'raid', raidBoss }; rooms.set(code, room);
     p.room = room; p.state = 'room'; p.team = 0;
     roomUpdate(room);
   }
   function roomUpdate(room) {
-    for (const p of room.members) send(p, { t: 'room', code: room.code, room: { code: room.code, mode: room.mode, cap: capOf(room.mode), isHost: p === room.host, archon: !!room.archon, arena: room.arena || 'classic',
+    for (const p of room.members) send(p, { t: 'room', code: room.code, room: { code: room.code, mode: room.mode, cap: capOf(room.mode), isHost: p === room.host, archon: !!room.archon, arena: room.blueprint ? 'custom' : room.arena || 'classic',
+      custom: room.arenaInfo ? { code: room.arenaInfo.code, name: room.arenaInfo.name, theme: room.arenaInfo.theme, time: room.blueprint.rules.time } : null, inviteOnly: !!room.invite, spectators: room.spectators, manual: room.manual, raidBoss: room.raidBoss,
       members: room.members.map(x => ({ name: x.user.username, ball: x.spec.ball, team: x.team, you: x === p, host: x === room.host, ...rankOf(x.user.id) })) } });
   }
   function joinRoom(p, m) {
@@ -200,11 +217,12 @@ function register(app, S) {
     if (!room || room.host.ws.closed) return err(p, 'Room not found. Check the code.');
     if (room.members.some(x => x.user.id === p.user.id)) return err(p, 'You are already in this room.');
     if (room.members.length >= capOf(room.mode)) return err(p, 'This room is full.');
+    if (room.invite && !room.invite.includes(p.user.username.toLowerCase())) return err(p, 'This room is invite-only, and you are not on its list.');   // 2.10.0 authorized players only
     leaveLobby(p);
     try { p.spec = prepare(p, m.ball, false); } catch (e) { return err(p, e.message); }
     p.team = room.mode === 'team' ? (room.members.filter(x => x.team === 0).length <= room.members.filter(x => x.team === 1).length ? 0 : 1) : 0;
     room.members.push(p); p.room = room; p.state = 'room';
-    if (room.mode === 'duel' || (room.mode === 'coop' && room.members.length === 2)) return startRoom(room.host);   // full: start right away
+    if (!room.manual && (room.mode === 'duel' || (room.mode === 'coop' && room.members.length === 2))) return startRoom(room.host);   // full: start right away (custom-arena rooms: the host starts)
     roomUpdate(room);
   }
   function setTeam(p, m) {
@@ -220,7 +238,9 @@ function register(app, S) {
     if (room.members.length < 2) return err(p, 'Wait for at least one friend to join.');
     closeRoom(room);
     const M = room.members;
-    const opts = { arena: room.arena || null, archon: !!room.archon };
+    const opts = { arena: room.arena || null, archon: !!room.archon, blueprint: room.blueprint, spectators: room.spectators, raidBoss: room.raidBoss };
+    if (room.arenaInfo) S.arena10.countPlay(room.arenaInfo.id);
+    if (room.mode === 'raid') return launch('raid', M.map(x => ({ p: x, team: 0 })), false, room.code, `ARENA BOSS RAID: ${M.length} friends vs ${room.raidBoss === 'fracturedarchon' ? 'THE FRACTURED ARCHON' : 'the Ancient God boss'} in the host's arena (a friendly match, no rank points).`, opts);
     if (room.mode === 'coop') return launch('coop', M.map(x => ({ p: x, team: 0 })), false, room.code, room.archon ? 'Co-op vs THE FRACTURED ARCHON: a verified win gives every player the Archon rewards (no rank points).' : 'Co-op vs AI: a friendly match, so no rank points or rewards.', opts);
     if (room.mode === 'team') return launch('team', M.map(x => ({ p: x, team: x.team })), false, room.code, undefined, opts);
     return launch(room.mode, shuffle(M).map((x, i) => ({ p: x, team: i })), false, room.code, undefined, opts);
@@ -235,6 +255,7 @@ function register(app, S) {
     enqueue('team', M);
   }
   function leaveLobby(p) {
+    if (p.watching) unwatch(p);
     if (p.group) {
       const g = p.group; take(g.mode, [g]);
       for (const x of g.members) if (x !== p && !x.match) { x.state = 'idle'; err(x, `${p.user.username} left, so the search was cancelled.`); send(x, { t: 'idle', ...lobbyInfo() }); }
@@ -248,6 +269,68 @@ function register(app, S) {
       } else roomUpdate(room);
     }
     if (!p.match) p.state = 'idle';
+  }
+
+  /* ================= 2.10.0 ARENA SPECTATOR MODE =================
+     Only matches whose host allowed spectators, and only with the room code. A spectator gets the match ticket and the
+     confirmed inputs so far, then each newly confirmed block; their browser replays the same match. They never send
+     inputs, never take a seat and never affect the match or its result. Max 8 per match. */
+  function spectate(p, m) {
+    if (p.match || p.room || p.group) return err(p, 'Leave your current match or room first.');
+    if (!S.limiter.hit('pvpspec:' + p.user.id, 20, 600e3)) return err(p, 'Too many attempts. Wait a few minutes.');
+    const code = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    const M = [...matches.values()].find(x => x.code === code && !x.finishing);
+    if (!M) return err(p, 'No match with this room code is being played right now.');
+    if (!M.watch) return err(p, 'The host of this match did not allow spectators.');
+    if (M.players.some(x => x.user.id === p.user.id)) return err(p, 'You are playing in this match.');
+    if (M.spectators.length >= 8) return err(p, 'This match already has 8 spectators.');
+    unwatch(p); M.spectators.push(p); p.watching = M; p.state = 'spectate';
+    send(p, { t: 'spec', id: M.id, mode: M.mode, ticket: M.ticket, catalog: M.catalog, block: K, delay: M.delay, humans: M.n, log: M.log.slice(), confirmed: M.confirmed,
+      players: M.ticket.teams.flat().map(x => ({ name: x.tag || 'AI', ball: x.ball, team: M.ticket.teams.findIndex(t => t.includes(x)) })) });
+    for (const x of M.players) send(x, { t: 'spectators', n: M.spectators.length });
+  }
+  function unwatch(p) { const M = p.watching; if (!M) return; M.spectators = M.spectators.filter(x => x !== p); p.watching = null; if (p.state === 'spectate') p.state = 'idle'; }
+
+  /* ================= 2.10.0 DIMENSIONAL INVITATION =================
+     An Arena God owner invites one online player to a private duel. Nothing happens until that player presses Accept;
+     Decline (or 30 s without an answer) cancels it. Accepting starts a separate friendly match (in the challenger's
+     arena if one is given); when it ends, both return to the lobby. Rate-limited; one open invitation per player. */
+  const challenges = new Map();      // id → { id, from, to, ball, bp, arena, at, timer }
+  function challenge(p, m) {
+    if (!(S.arena10 && S.arena10.rightsOf(p.user).owner)) return err(p, 'Dimensional Invitations come with THE ARENA GOD BALL.');
+    if (p.match || p.room || p.group) return err(p, 'Leave your current match or room first.');
+    if (!S.limiter.hit('pvpchal:' + p.user.id, 6, 60e3)) return err(p, 'Too many invitations. Wait a minute.');
+    const name = String(m.to || '').trim().toLowerCase(), target = [...conns.values()].find(x => x.user.username.toLowerCase() === name);
+    if (!target || target === p) return err(p, 'That player is not online right now.');
+    if (target.match || target.room || target.group || target.state !== 'idle') return err(p, `${target.user.username} is busy right now.`);
+    if ([...challenges.values()].some(c => c.from === p || c.to === target)) return err(p, 'There is already an open invitation for you or for that player.');
+    let spec; try { spec = prepare(p, m.ball, false); } catch (e) { return err(p, e.message); }
+    if (spec.ball !== 'arenagod') return err(p, 'Choose THE ARENA GOD BALL to send a Dimensional Invitation.');
+    let bp = null, arena = null;
+    if (m.arenaCode) { try { const A = S.arena10.loadForBattle(m.arenaCode); bp = A.bp; arena = { code: A.row.code, name: A.row.name, theme: A.row.theme }; } catch (e) { return err(p, e.message); } }
+    const id = S_.randomId('ch_'), c = { id, from: p, to: target, spec, bp, arena, at: now() };
+    c.timer = setTimeout(() => expireChallenge(id, 'expired'), 30000); c.timer.unref?.();
+    challenges.set(id, c);
+    db.run('INSERT INTO arena_challenges (id, from_id, to_id, arena_code, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, p.user.id, target.user.id, arena ? arena.code : null, 'sent', now());
+    send(target, { t: 'challenged', id, from: p.user.username, ball: spec.ball, arena, expiresIn: 30 });
+    send(p, { t: 'challenge_sent', id, to: target.user.username });
+  }
+  function expireChallenge(id, why) {
+    const c = challenges.get(id); if (!c) return; challenges.delete(id); clearTimeout(c.timer);
+    db.run('UPDATE arena_challenges SET status = ?, answered_at = ? WHERE id = ?', why, now(), id);
+    send(c.from, { t: 'challenge_closed', id, why, by: c.to.user.username }); send(c.to, { t: 'challenge_closed', id, why, by: c.from.user.username });
+  }
+  function challengeCancel(p) { for (const [id, c] of challenges) if (c.from === p) expireChallenge(id, 'cancelled'); }
+  function challengeReply(p, m) {
+    const c = challenges.get(String(m.id || '')); if (!c || c.to !== p) return err(p, 'That invitation is no longer open.');
+    if (!m.accept) return expireChallenge(c.id, 'declined');
+    if (c.from.ws.closed || c.from.match || c.from.room || c.from.group) return expireChallenge(c.id, 'unavailable');
+    let spec; try { spec = prepare(p, m.ball, false); } catch (e) { return err(p, e.message); }
+    challenges.delete(c.id); clearTimeout(c.timer);
+    db.run("UPDATE arena_challenges SET status = 'accepted', answered_at = ? WHERE id = ?", now(), c.id);
+    c.from.spec = c.spec; p.spec = spec;
+    S.audit(c.from.user.id, 'arena.challenge_accepted', c.id, null, { to: p.user.username, arena: c.arena ? c.arena.code : null });
+    launch('duel', [{ p: c.from, team: 0 }, { p, team: 1 }], false, null, `Dimensional Invitation accepted: a private friendly duel${c.arena ? ' in ' + c.arena.name : ''} (no rank points). You both return to the lobby after it.`, { blueprint: c.bp });
   }
 
   /* ================= match lifecycle ================= */
@@ -268,7 +351,7 @@ function register(app, S) {
     startMatch(mode, seats, ranked, code, note, opts);
   }
   function startMatch(mode, seats, ranked, code, note, opts = {}) {
-    if (opts.archon) seats = [...seats.filter(s => s.p), { team: 1, boss: true }];      // 2.9.0: the two AI seats become THE FRACTURED ARCHON
+    if (opts.archon || opts.raidBoss) seats = [...seats.filter(s => s.p), { team: 1, boss: true, ball: opts.raidBoss || core.ARCHON.id }];      // 2.9.0 / 2.10.0: one boss seat
     const humans = seats.filter(s => s.p).map(s => s.p), slotTeam = seats.filter(s => s.p).map(s => s.team);
     const catalog = matchCatalog(humans);
     let ticket, list;
@@ -279,9 +362,9 @@ function register(app, S) {
       const pool = core.opponentPool(false).filter(b => !b.godMode && !b.fusion && !b.draft && !b.summonOnly).map(b => b.id);
       let ai = 0;
       list = seats.map(s => s.p ? { ...s.p.spec, team: s.team }
-        : s.boss ? { ai: true, boss: true, ball: core.ARCHON.id, level: Math.min(core.MAX_LVL, lv + 3), evo, up: {}, tree: FULL_TREE, name: 'THE FRACTURED ARCHON', team: s.team }
+        : s.boss ? { ai: true, boss: true, ball: s.ball || core.ARCHON.id, level: Math.min(core.MAX_LVL, lv + 3 + (mode === 'raid' ? humans.length : 0)), evo, up: {}, tree: FULL_TREE, name: s.ball === core.ARCHON.id || !s.ball ? 'THE FRACTURED ARCHON' : 'RAID BOSS', team: s.team }
         : { ai: true, ball: pool[crypto.randomInt(pool.length)], level: lv, evo, up: {}, tree: lv >= 15 ? FULL_TREE : lv >= 5 ? { slot3: 1 } : {}, name: AI_NAMES[ai++ % AI_NAMES.length], team: s.team });
-      ticket = core.createPvpTicket(list, crypto.randomInt(0, 2 ** 32), mode, { arena: opts.arena, archon: opts.archon });
+      ticket = core.createPvpTicket(list, crypto.randomInt(0, 2 ** 32), mode, { arena: opts.arena, archon: opts.archon && (!opts.raidBoss || opts.raidBoss === core.ARCHON.id), blueprint: opts.blueprint });
     } catch (e) {
       S.log.error('[pvp start]', e.message);
       return humans.forEach(p => { p.state = 'idle'; err(p, 'The match could not be started. Please try again.'); });
@@ -291,6 +374,7 @@ function register(app, S) {
     const delay = Math.min(core.PVP.MAX_DELAY, Math.max(core.PVP.MIN_DELAY, Math.ceil(((rtts[0] || 0) / 2 + (rtts[1] ?? rtts[0] ?? 0) / 2 + 80) / BLOCK_MS)));
     const id = S_.randomId('m_'), t = now(), n = humans.length;
     const M = { id, mode, ranked, code, note: note || null, ticket, catalog, delay, players: humans, n, teams: slotTeam, frames: new Map(), next: new Array(n).fill(delay), confirmed: delay - 1, log: [], inputs: 0,
+      watch: !!opts.spectators, spectators: [],
       out: new Array(n).fill(false), why: new Array(n).fill(null), synth: new Array(n).fill(false), last: new Array(n).fill(t), at: t, finishing: false };
     matches.set(id, M);
     humans.forEach((p, slot) => { p.state = 'match'; p.match = M; p.slot = slot; p.group = null; p.room = null; });
@@ -327,8 +411,9 @@ function register(app, S) {
     while (true) {
       const nb = M.confirmed + 1, fr = M.frames.get(nb);
       if (!fr || fr.some(x => x === undefined)) break;
-      for (const e of core.mergePvpBlock(nb, fr)) M.log.push(e);
+      const merged = core.mergePvpBlock(nb, fr); for (const e of merged) M.log.push(e);
       M.frames.delete(nb); M.confirmed = nb;
+      if (M.spectators.length) for (const v of M.spectators) send(v, { t: 'sb', b: nb, e: merged });      // 2.10.0 spectators see confirmed inputs only (they cannot send any)
     }
     if (M.confirmed >= MAX_BLOCKS || M.inputs > LIMITS.maxInputs) finishMatch(M, 'limit');
   }
@@ -376,6 +461,8 @@ function register(app, S) {
         time: r.time, step: r.step, slots: r.slots, opp: label(M, slot), ...changes[slot], save: S.savePayload(p.user) });
       release(p, M);
     });
+    for (const v of M.spectators) { send(v, { t: 'spec_end', id: M.id, winner, step: r.step, time: r.time, names: M.ticket.teams.map(t => t.map(x => x.tag || 'AI')) }); v.watching = null; v.state = 'idle'; }   // 2.10.0
+    M.spectators = [];
     matches.delete(M.id);
   }
   function release(p, M) { if (p.match === M) { p.match = null; p.slot = -1; p.state = 'idle'; } }

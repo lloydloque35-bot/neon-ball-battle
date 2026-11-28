@@ -65,7 +65,7 @@
     try { ME = await API.get('/api/reality/me'); meAt = Date.now(); } catch (e) { ME = null; }
     return ME;
   }
-  const godIds = () => [...SUP.godIds, ...(SUP.paidGodIds || []), ...(SUP.limitedGodIds || []), 'anti', ...(SUP.realityGodIds || [])].filter((v, i, a) => a.indexOf(v) === i);
+  const godIds = () => [...SUP.godIds, ...(SUP.paidGodIds || []), ...(SUP.limitedGodIds || []), 'anti', ...(SUP.realityGodIds || []), ...(SUP.exclusiveGodIds || [])].filter((v, i, a) => a.indexOf(v) === i);
   const godList = () => godIds().map(id => getBall(id)).filter(b => b && (b.enabled !== false || isAdmin()));
   function howToGet(b) {
     if (b.coinGod) return { kind: 'coins', text: '🪙 ' + fmtNum(b.coinPrice) + ' coins', sort: b.coinPrice / 500 };

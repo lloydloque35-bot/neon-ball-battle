@@ -208,7 +208,7 @@ test('migration 011: adds the 2.9.0 tables only, after a backup — every old ro
   db.run("INSERT INTO user_balls (user_id, ball_id, owned, level) VALUES (?, 'fire', 1, 9)", id);
   const before = JSON.stringify(db.all('SELECT * FROM user_balls ORDER BY ball_id'));
   db.close(); db = new DB(file);
-  assert.deepEqual(db.migrate(mig), ['011_reality.sql']); assert.ok(db.lastBackup && fs.existsSync(db.lastBackup), 'backed up first');
+  assert.equal(db.migrate(mig)[0], '011_reality.sql', 'later migrations may follow'); assert.ok(db.lastBackup && fs.existsSync(db.lastBackup), 'backed up first');
   assert.equal(JSON.stringify(db.all('SELECT * FROM user_balls ORDER BY ball_id')), before, 'old rows unchanged');
   for (const t of ['god_mastery', 'coin_purchases', 'archon_clears']) assert.ok(db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", t), t);
   db.run('INSERT INTO coin_purchases (id, user_id, ball_id, coins, coins_before, coins_after, created_at) VALUES (?, ?, ?, 50000, 50000, 0, 0)', 'cp_1', id, 'voidbelow');

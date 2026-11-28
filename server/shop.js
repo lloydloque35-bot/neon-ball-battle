@@ -45,9 +45,12 @@ const PRODUCTS = {
   // 2.9.0 FATE NOTE BALL: a Reality God, PHP 99, one-time, owned forever (the two other Reality Gods are bought with
   // 50,000 coins in server/reality.js — never with pesos)
   fatenote: { id: 'fatenote', name: 'FATE NOTE BALL', amount: 9900, balls: ['fatenote'] },
+  // 2.10.0 THE ARENA GOD BALL (Transcendent Exclusive): PHP 999, one-time, owned forever. Its exclusive title, aura, trail,
+  // elimination and victory effects come with it (granted with the ball, also on "Restore purchases").
+  arenagod: { id: 'arenagod', name: 'THE ARENA GOD BALL', amount: 99900, balls: ['arenagod'] },
 };
 /** what the PayMongo checkout page says the player is buying */
-const lineDesc = P => P.coins ? 'Game coins — added once to your account' : P.pass ? 'Battle Pass — 4 Supreme God Balls, yours forever' : P.id === 'anti' ? 'Limited edition (100 copies) — your own serial number, yours forever' : P.id === 'fatenote' ? 'Reality God Ball — permanent ownership' : 'Premium God Ball — permanent ownership';
+const lineDesc = P => P.coins ? 'Game coins — added once to your account' : P.pass ? 'Battle Pass — 4 Supreme God Balls, yours forever' : P.id === 'anti' ? 'Limited edition (100 copies) — your own serial number, yours forever' : P.id === 'fatenote' ? 'Reality God Ball — permanent ownership' : P.id === 'arenagod' ? 'Transcendent Exclusive ball — permanent ownership, exclusive title and effects' : 'Premium God Ball — permanent ownership';
 /** two products conflict when they would grant the same ball */
 const overlap = (x, y) => { const A = PRODUCTS[x], B = PRODUCTS[y]; return !!(A && B && A.balls.some(b => B.balls.includes(b))); };
 const METHODS = { gcash: 'GCash', paymaya: 'Maya', qrph: 'QR Ph (bank & e-wallet apps)', dob: 'Online banking (BPI / UnionBank)', card: 'Credit / debit card', grab_pay: 'GrabPay', billease: 'BillEase' };
@@ -84,7 +87,7 @@ function verifyPaymongoSignature(raw, header, secret, livemode, toleranceSec = 3
 }
 
 function register(app, S) {
-  const { db, cfg } = S;
+  const { db, cfg } = S, core = S.core;
   const C = cfg.shop;
   const setting = k => { const r = db.get('SELECT value FROM app_settings WHERE key = ?', k); return r ? r.value : null; };
   const setSetting = (k, v) => db.run('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', k, v, now());
@@ -135,7 +138,10 @@ function register(app, S) {
   function grantBalls(uid, balls, purchaseId) {
     for (const ball of balls) db.run(`INSERT INTO user_balls (user_id, ball_id, owned, source, unlocked_at) VALUES (?, ?, 1, 'purchase', ?)
       ON CONFLICT(user_id, ball_id) DO UPDATE SET owned = 1, source = COALESCE(user_balls.source, 'purchase'), unlocked_at = COALESCE(user_balls.unlocked_at, excluded.unlocked_at)`, uid, ball, now());
-    S.audit(uid, 'shop.balls_granted', purchaseId, null, { balls });
+    // 2.10.0: a ball's own exclusive cosmetics come with it (title, aura, trail, effects) — once, never sold separately
+    const cos = []; for (const ball of balls) { const d = core.getBall(ball); for (const c of (d && d.purchaseCosmetics) || []) if (Number(db.run("INSERT OR IGNORE INTO cosmetics_owned (user_id, cosmetic_id, acquired_at, source) VALUES (?, ?, ?, 'purchase')", uid, c, now()).changes)) cos.push(c); }
+    if (cos.length) { const t = cos.find(c => c.startsWith('title_')); if (t) S.updateProfile(uid, p => { const lo = p.loadout; if (!lo.title) lo.title = t; return { loadout: lo }; }); }
+    S.audit(uid, 'shop.balls_granted', purchaseId, null, { balls, cosmetics: cos });
   }
   /** coin packs: called only inside the transaction that marks the purchase paid, so the coins are added exactly once */
   function grantCoins(uid, coins, purchaseId) {

@@ -817,9 +817,9 @@ SUP.dmgHooks.push((src, tgt, amt, o) => tgt.k26 && tgt.k26.taken !== 1 && o.kind
 
 /* ---------------- arena walls (barriers that block movement and/or shots) ---------------- */
 function addWall26(f, x1, y1, x2, y2, o = {}) {
-  const w = { reflect: !!o.reflect, dmg: o.dmg || 0, x1, y1, x2, y2, w: o.w || 16, life: o.life || 3, max: o.life || 3, team: f.team, owner: f, col: o.col || '#ffffff', move: o.move !== false, shots: o.shots !== false, onEnd: o.onEnd || null, hp: o.hp || 0, sk: CUR_SK, capture: !!o.capture };
+  const w = { dim: f.dim || 0, reflect: !!o.reflect, dmg: o.dmg || 0, x1, y1, x2, y2, w: o.w || 16, life: o.life || 3, max: o.life || 3, team: f.team, owner: f, col: o.col || '#ffffff', move: o.move !== false, shots: o.shots !== false, onEnd: o.onEnd || null, hp: o.hp || 0, sk: CUR_SK, capture: !!o.capture };
   (BATTLE.walls26 || (BATTLE.walls26 = [])).push(w);
-  if (!FX.off) vfx((ctx, q) => { if (w.life <= 0) return; const a = Math.min(1, w.life / 0.4, (w.max - w.life) / 0.2 + 0.2); ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = rgba(w.col, 0.35); ctx.lineWidth = w.w * 2.2; ctx.lineCap = 'round';
+  if (!FX.off) vfx((ctx, q) => { if (w.life <= 0 || ((BATTLE && BATTLE._vd) || 0) !== w.dim) return; const a = Math.min(1, w.life / 0.4, (w.max - w.life) / 0.2 + 0.2); ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = rgba(w.col, 0.35); ctx.lineWidth = w.w * 2.2; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(w.x1, w.y1); ctx.lineTo(w.x2, w.y2); ctx.stroke(); ctx.strokeStyle = w.col; ctx.lineWidth = w.w * 0.7; ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -BATTLE.time * 60; ctx.stroke(); ctx.restore(); }, w.life + 0.1, { keep: true });
   return w;
 }
@@ -830,14 +830,14 @@ SUP.worldHooks.push((B, h) => {
     if (w.life <= 0) { W.splice(i, 1); if (w.onEnd) { const pk = CUR_SK, L = skLens(B); CUR_SK = w.sk || null; try { w.onEnd(w); } finally { CUR_SK = pk; if (w.sk) skMark(B, L, w.sk); } } continue; }
     const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L = len(dx, dy) || 1, nx = -dy / L, ny = dx / L;
     if (w.move) for (const f of B.fighters) {
-      if (!f.alive || f.team === w.team || f.st.outside > 0 || f.beyond) continue;
+      if (!f.alive || f.team === w.team || f.st.outside > 0 || f.beyond || (f.dim || 0) !== w.dim) continue;   // other dimensions never touch this wall
       const d = segDist(f.x, f.y, w.x1, w.y1, w.x2, w.y2); if (d >= f.r + w.w / 2) continue;
       const side = Math.sign((f.x - w.x1) * nx + (f.y - w.y1) * ny) || 1, push = f.r + w.w / 2 - d + 1;
       f.x = inArenaX(f.x + nx * side * push, f.r); f.y = inArenaY(f.y + ny * side * push, f.r);
       const vn = f.vx * nx + f.vy * ny; if (vn * side < 0) { f.vx -= 2 * vn * nx; f.vy -= 2 * vn * ny; }
       if (w.dmg && twReady(f, 'wall' + w.max, 0.6)) _dealDamage26(w.owner, f, w.dmg, { kind: 'skill', tag: 'collision', noCrit: true, sk: w.sk });
     }
-    if (w.shots) for (let k = B.projs.length - 1; k >= 0; k--) { const p = B.projs[k]; if (p.team === w.team || p.ult) continue; if (segDist(p.x, p.y, w.x1, w.y1, w.x2, w.y2) < p.r + w.w / 2) {
+    if (w.shots) for (let k = B.projs.length - 1; k >= 0; k--) { const p = B.projs[k]; if (p.team === w.team || p.ult || (p.dim ?? ((p.owner && p.owner.dim) || 0)) !== w.dim) continue; if (segDist(p.x, p.y, w.x1, w.y1, w.x2, w.y2) < p.r + w.w / 2) {
       if (w.reflect) { if (p.refl26 === w) continue; const vn = p.vx * nx + p.vy * ny; p.vx -= 2 * vn * nx; p.vy -= 2 * vn * ny; p.refl26 = w; p.hits = null; if (w.capture && w.owner.alive) { p.reflected = true; p.team = w.team; p.owner = w.owner; p.sk = w.sk; p.target = null; p.life = Math.max(p.life, 1); } if (!FX.off) FX.sparks(p.x, p.y, '#ffffff', 6, 260); continue; }
       if (!FX.off) FX.burst(p.x, p.y, w.col, 6, 180, 3, 0.3); B.projs.splice(k, 1); } }
   }

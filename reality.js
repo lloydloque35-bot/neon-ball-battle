@@ -1080,9 +1080,9 @@ function rzFire(B, hz) {
 SUP.worldHooks.push((B, h) => {
   const Z = B.rz29; if (!Z) return;
   // floating platforms drift around the centre
-  for (const p of Z.plats) { p.a += RZ.PLAT_SPEED * h; p.x = ARENA.cx + dcos(p.a) * p.rx; p.y = ARENA.cy + dsin(p.a) * p.ry; }
+  for (const p of Z.plats) { if (p.fixed) continue; p.a += RZ.PLAT_SPEED * h; p.x = (p.cx ?? ARENA.cx) + dcos(p.a) * p.rx; p.y = (p.cy ?? ARENA.cy) + dsin(p.a) * p.ry; }   // (2.10.0 custom arenas: fixed or local platforms)
   for (const f of B.fighters) {
-    if (!f.alive || f.st.outside > 0 || f.beyond || (f.dim || 0) !== 0) continue;
+    if (!f.alive || f.st.outside > 0 || f.beyond || f.airborne || (f.dim || 0) !== 0) continue;      // (2.10.0: a ball flying above the arena passes over it)
     // solid pillars and the core: balls bounce off them
     for (const s of Z.solids) {
       const dx = f.x - s.x, dy = f.y - s.y, d = len(dx, dy) || 0.01, min = s.r + f.r; if (d >= min) continue;
@@ -1145,7 +1145,7 @@ function rzDraw(B, ctx) {
   }
   ctx.restore();
 }
-{ const du = supDrawUnder; supDrawUnder = function (B, ctx, dt) { if (B.rz29) { try { rzDraw(B, ctx); } catch (e) { /* visual only */ } } du(B, ctx, dt); }; }
+{ const du = supDrawUnder; supDrawUnder = function (B, ctx, dt) { if (B.rz29 && !B.rz29.custom) { try { rzDraw(B, ctx); } catch (e) { /* visual only */ } } du(B, ctx, dt); }; }   // (2.10.0 custom arenas draw themselves)
 
 /* =================== SECRET COSMIC BOSS: THE FRACTURED ARCHON =================== */
 /* A boss only (never a playable ball, never an opponent in other modes, never sold). Hidden in Boss Battle until the

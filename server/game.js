@@ -239,6 +239,8 @@ function register(app, S) {
       if (archon && !(S.reality && S.reality.archonUnlockedFor(u))) throw new HttpError(403, 'This boss is still sealed. Win 3 Boss Battles (or own a Reality God) to find it.', 'LOCKED');
       if (mode === 'boss' && b.boss && !archon && (!pool.has(b.boss))) throw bad('That boss is not available');
       const setup = { mode, ball: def.id, enemy: b.enemy || 'random', ally: b.ally || 'random', difficulty: core.normDiff(b.difficulty), ffaCount: S_.clampInt(b.ffaCount, 3, 6, 4), boss: b.boss || 'ancientgod', infinite: !!b.infinite, dummy: !!b.dummy, manual: !!b.manual, arena: b.arena === 'collision' ? 'collision' : null };
+      if (b.arenaCode && S.arena10 && !archon) { const A = S.arena10.loadForBattle(b.arenaCode); setup.blueprint = A.bp; setup.arena = null; S.arena10.countPlay(A.row.id); }   // 2.10.0 a shared custom arena (validated on the server)
+      else if (b.blueprint && typeof b.blueprint === 'object' && S.arena10 && !archon) { const v = core.validateBlueprint(b.blueprint, S.arena10.rightsOf(u)); if (!v.ok) throw bad('This arena is not valid: ' + v.errors.join('; ')); setup.blueprint = v.bp; setup.arena = null; }   // an unsaved test arena (same validation)
       if (b.godTest) {       // free God Ball practice test (any form, test bar): every player, God Balls only, Practice only (no rewards)
         if (!def.godBall || mode !== 'practice') throw bad('Practice tests are only for the God Balls');
         setup.godTest = true; setup.startForm = S_.clampInt(b.startForm, 0, 2, 0);
@@ -337,6 +339,7 @@ function register(app, S) {
     const { ups, level } = giveBallExp(uid, ballId, rw.exp);
     const mastery = S.skills26 ? S.skills26.grant(uid, ballId, r.skUse && r.skUse[0], r.win) : null;      // 2.6.0: skill mastery from this verified battle
     const reality = S.reality ? S.reality.afterBattle(uid, row, T, r) : null;                             // 2.9.0: God Mastery and the Fractured Archon's rewards
+    const arena10 = S.arena10 ? S.arena10.afterBattle(uid, T, r) : null;                                  // 2.10.0: custom-arena wins (Secret Dimension)
     if (reality && reality.archon && reality.archon.coins) { rw.coins += reality.archon.coins; }
     giveAccountExp(uid, rw.exp);
     if (r.win) for (const ev of activeEvents()) if (!ev.premiumOnly || premium) db.run('INSERT INTO event_progress (user_id, event_id, wins) VALUES (?, ?, 1) ON CONFLICT(user_id, event_id) DO UPDATE SET wins = wins + 1', uid, ev.id);
@@ -344,7 +347,7 @@ function register(app, S) {
     const result = { win: r.win, mode: T.mode, time: r.time, kills: r.kills, wave: r.wave, hpPct: r.hpPct, stats: r.stats, step: r.step };
     db.run("UPDATE battles SET status = 'verified', finished_at = ?, result = ?, rewards = ?, flags = ? WHERE id = ?", now(), JSON.stringify(result), JSON.stringify(rw), mismatch ? 'mismatch' : null, row.id);
     const extraMsg = T.mode === 'survival' ? `Reached wave ${r.wave}` : T.mode === 'endless' ? `${r.kills} KOs` : '';
-    return { verified: true, mismatch, verifyMs: ms, result, rewards: rw, coins: rw.coins, exp: rw.exp, ups, level, ballId, tourMsg, extraMsg, tour, newAchievements: fresh, mastery, reality, save: savePayload(u) };
+    return { verified: true, mismatch, verifyMs: ms, result, rewards: rw, coins: rw.coins, exp: rw.exp, ups, level, ballId, tourMsg, extraMsg, tour, newAchievements: fresh, mastery, reality, arena10, save: savePayload(u) };
   }
 
   /* ================= tournaments (AI) ================= */
@@ -403,7 +406,7 @@ function register(app, S) {
     if (!r) throw new HttpError(404, 'Player not found');
     const s = json(r.stats, {}), uid = db.get('SELECT id FROM users WHERE username = ?', r.username).id;
     const lo = json(db.get('SELECT loadout FROM profiles WHERE user_id = ?', uid).loadout, {});
-    return { username: r.username, owner: r.role === 'owner', premium: S.premiumOf(uid).active, editions: S.edition ? S.edition.badgesOf(uid) : {}, title: lo.title || null, level: r.level, rp: r.rp, avatar: r.avatar_ball, favorite: r.favorite_ball, since: r.created_at,
+    return { username: r.username, owner: r.role === 'owner', premium: S.premiumOf(uid).active, editions: S.edition ? S.edition.badgesOf(uid) : {}, arenaGod: !!ballRow(uid, 'arenagod')?.owned, title: lo.title || null, level: r.level, rp: r.rp, avatar: r.avatar_ball, favorite: r.favorite_ball, since: r.created_at,
       record: { battles: s.battles || 0, wins: s.wins || 0, losses: s.losses || 0, kills: s.kills || 0, tourneyWins: s.tourneyWins || 0, bossWins: s.bossWins || 0, survivalBest: s.survivalBest || 0, endlessBest: s.endlessBest || 0 } };
   });
 
@@ -413,7 +416,7 @@ function register(app, S) {
     const order = { rp: 'p.rp DESC', level: 'p.level DESC, p.exp DESC', wins: "json_extract(p.stats, '$.wins') DESC", tourney: "json_extract(p.stats, '$.tourneyWins') DESC" }[by];
     const rows = db.all(`SELECT u.id, u.username, p.level, p.rp, p.stats, p.avatar_ball FROM users u JOIN profiles p ON p.user_id = u.id
       WHERE u.status = 'active' AND u.role = 'player' AND json_extract(p.stats, '$.battles') > 0 ORDER BY ${order}, u.id LIMIT 100`);
-    const list = rows.map((r, i) => { const s = json(r.stats, {}); return { rank: i + 1, username: r.username, level: r.level, rp: r.rp, wins: s.wins || 0, losses: s.losses || 0, battles: s.battles || 0, tourneyWins: s.tourneyWins || 0, avatar: r.avatar_ball, editions: S.edition ? S.edition.badgesOf(r.id) : {}, premium: S.premiumOf(r.id).active }; });
+    const list = rows.map((r, i) => { const s = json(r.stats, {}); return { rank: i + 1, username: r.username, level: r.level, rp: r.rp, wins: s.wins || 0, losses: s.losses || 0, battles: s.battles || 0, tourneyWins: s.tourneyWins || 0, avatar: r.avatar_ball, editions: S.edition ? S.edition.badgesOf(r.id) : {}, arenaGod: !!ballRow(r.id, 'arenagod')?.owned, premium: S.premiumOf(r.id).active }; });   // (2.10.0 premium profile badge)
     let me = null;
     if (ctx.user) { const i = list.findIndex(x => x.username === ctx.user.username); if (i >= 0) me = list[i]; }
     return { by, list, me, note: 'Only server-verified battles count. The owner account is not ranked.' };

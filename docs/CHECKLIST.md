@@ -1,4 +1,15 @@
-# Development checklist — v2.0 master upgrade (+ 2.1.0, 2.2.0, 2.3.0, 2.3.1, 2.4.0, 2.5.0, 2.5.1, 2.6.0, 2.7.0, 2.8.0, 2.9.0)
+# Development checklist — v2.0 master upgrade (+ 2.1.0, 2.2.0, 2.3.0, 2.3.1, 2.4.0, 2.5.0, 2.5.1, 2.6.0, 2.7.0, 2.8.0, 2.9.0, 2.10.0)
+
+## 2.10.0 — The Arena God Ball ([ARENA-GOD-2.10.0.md](ARENA-GOD-2.10.0.md), QA: [QA-2.10.0.md](QA-2.10.0.md))
+- ✅ THE ARENA GOD BALL: Transcendent Exclusive (new rarity), PHP 999 one time, title THE MASTER OF BATTLE REALMS, always a sphere.
+- ✅ 5 abilities × 3 form versions + REALITY ARENA REWRITE (final form only), passive OWNER OF ALL ARENAS, ultimates THE INFINITE BATTLEFIELD / THE LAST ARENA STANDING, 3 forms, own looks and sounds.
+- ✅ Fair-play limits: warnings, consent for the invitation, flight stays hittable, Name Erasure is the picture only, the arena always restored.
+- ✅ Arena Creator for everyone: build, validate, save, share codes, likes, ranking, Secret Dimension theme; owner limits and 2 exclusive themes.
+- ✅ Online: Arena God rooms (invite-only, spectators, host start), Dimensional Invitations (accept / decline), spectators, Arena Boss Raids.
+- ✅ PHP 999 through the verified shop only; cosmetics once; no duplicates; restore.
+- ✅ Migration 012 adds tables only (backup first).
+- ✅ QA bugs fixed: duplicate online cards, walls across dimensions, off-centre windows, spectator controls, board on sideways phones.
+- ✅ Tests: 20 new (212 / 212 pass). Balance measured: 88% vs top tiers, ~50/50 with The Void Below and God of Guns, loses to Fate Note.
 
 ## 2.9.0 — Reality vs Absolute ([REALITY-2.9.0.md](REALITY-2.9.0.md), QA: [QA-2.9.0.md](QA-2.9.0.md))
 - ✅ Three original Reality Gods (renamed from the requested names, with the owner's approval):

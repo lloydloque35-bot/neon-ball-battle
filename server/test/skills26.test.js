@@ -29,7 +29,7 @@ test.after(() => core.setCatalog(null));
 
 /* ---------------- registry ---------------- */
 test('skill slots by rarity (ultimate included); Common / Uncommon keep the abilities they already had', () => {
-  assert.deepEqual({ ...core.SLOT_CAP }, { Common: 2, Uncommon: 3, Rare: 4, Epic: 5, Legendary: 6, Mythical: 7, Ancient: 8, Secret: 8, Limited: 9, 'God Tier': 10 });
+  assert.deepEqual({ ...core.SLOT_CAP }, { Common: 2, Uncommon: 3, Rare: 4, Epic: 5, Legendary: 6, Mythical: 7, Ancient: 8, Secret: 8, Limited: 9, 'God Tier': 10, 'Transcendent Exclusive': 7 });   // 2.10.0: the Arena God's own 6 abilities + ultimate
   for (const b of collectible()) {
     if (b.adminOnly) continue;
     if (b.realityGod) { assert.equal(b.skills.length + 1, 6, b.id + ': the 2.9.0 Reality Gods have exactly 5 abilities + the ultimate (their own design)'); assert.equal(b.slotCap, 6); continue; }

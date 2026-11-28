@@ -1195,7 +1195,7 @@ function drawPreview(canvas, def, opts = {}) {
   const cw = opts.size || canvas.clientWidth || canvas.width, chh = opts.size || canvas.clientHeight || canvas.height;
   if (canvas.width !== Math.round(cw * dpr)) { canvas.width = Math.round(cw * dpr); canvas.height = Math.round(chh * dpr); }
   const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, chh);
-  const deco = def.design.deco || [], wide = deco.some(d => /wings/.test(d)) || deco.includes('ring');
+  const deco = def.design.deco || [], wide = deco.some(d => /wings/.test(d)) || deco.includes('ring') || (def.design.sdeco || []).includes('agrings');   // 2.10.0: the Arena God's rings need room too
   const r = Math.min(cw, chh) * (wide ? 0.25 : 0.3);
   drawBall(ctx, def, cw / 2, chh / 2 + r * 0.12, r, { t: opts.t ?? 1.2, rot: opts.rot || 0, evo: opts.evo || 0, god: opts.god, rage: opts.rage, small: cw < 120, big: cw > 200, auraMax: Math.min(cw, chh) / 2 - r * 0.12 });
 }
@@ -2716,7 +2716,7 @@ class Battle {
       const c = this.cinematic; c.t += h / 0.05;
       if (c.t >= c.dur) { this.cinematic = null; if (c.f.alive) { if (c.form != null) finishForm(c.f, c.form); else finishGodMode(c.f); c.then(); } }
     }
-    const sdT = { boss: 150, survival: 0, endless: 0, practice: 0 }[this.mode] ?? 90;
+    const sdT = this.cfg.sdT ?? ({ boss: 150, survival: 0, endless: 0, practice: 0 }[this.mode] ?? 90);   // (2.10.0: a custom arena's own time rule)
     if (sdT && this.time > sdT) {
       if (!this.suddenDeath) { this.suddenDeath = true; FX.text(ARENA.cx, ARENA.cy - 40, 'SUDDEN DEATH!', '#ff3355', 54, { life: 2, vy: 0, pop: 2 }); FX.text(ARENA.cx, ARENA.cy + 14, 'damage rises • healing halved', '#ffb3c0', 20, { life: 2, vy: 0 }); FX.addShake(8); Sound.play('rage'); }
       this.dmgMul = 1 + (this.time - sdT) / 25;
@@ -3713,7 +3713,8 @@ function createTicket(setup, prog0, rnd, extra = {}) {
   }
   return { v: 2, mode: MODES[S.mode] ? S.mode : '1v1', difficulty: diff, seed: (Math.floor(rnd() * 4294967296) >>> 0), manual: !!S.manual, teams, pool,
     opts: { infinite: !!S.infinite, dummy: !!S.dummy, roundName: extra.roundName || '', round: extra.round || 0, ...(S.adminTest && me.supreme && me.adminOnly ? { adminTest: true } : {}), ...(S.godTest && me.godBall && S.mode === 'practice' ? { godTest: true } : {}),
-      ...(S.mode === 'boss' && S.boss === 'fracturedarchon' ? { archon: true, arena: 'collision' } : S.arena === 'collision' && S.mode !== 'tournament' ? { arena: 'collision' } : {}) } };   // 2.9.0 arenas
+      ...(S.mode === 'boss' && S.boss === 'fracturedarchon' ? { archon: true, arena: 'collision' } : S.arena === 'collision' && S.mode !== 'tournament' ? { arena: 'collision' } : {}),
+      ...(S.blueprint && S.mode !== 'tournament' && typeof validateBlueprint === 'function' ? { blueprint: validateBlueprint(S.blueprint, { owner: true, secret: true }).bp, arena: 'custom' } : {}) } };   // 2.9.0 / 2.10.0 arenas
 }
 /* ---------- online PvP (shared by the game server and the browser) ---------- */
 const PVP = { BLOCK: 12, MIN_DELAY: 2, MAX_DELAY: 10 };   // inputs are exchanged in blocks of 12 steps (50 ms)
@@ -3725,6 +3726,7 @@ const PVP_MODES = {
   team: { name: '2 VS 2', ico: '👥', seats: [0, 0, 1, 1], ranked: true },
   ffa: { name: '5-PLAYER ARENA', ico: '✺', seats: [0, 1, 2, 3, 4], ranked: true },
   coop: { name: 'CO-OP vs AI', ico: '🤝', seats: [0, 0, 1, 1], humans: 2, ranked: false },
+  raid: { name: 'ARENA BOSS RAID', ico: '🏟', seats: [0, 0, 0, 0, 1], humans: 4, ranked: false, roomOnly: true },   // 2.10.0: up to 4 friends vs one boss in the host's arena
 };
 /* season rank tiers (season points) */
 const RANK_TIERS = [
@@ -3753,7 +3755,8 @@ function createPvpTicket(players, seed, pmode = 'duel', extra = {}) {
     teams[teamed ? p.team | 0 : i].push(spec);
   });
   if (teams.some(t => !t.length)) throw new Error('Every team needs at least one ball');
-  return { v: 3, mode: 'pvp', pmode, difficulty: 'hard', seed: seed >>> 0, manual: false, teams, pool: [], opts: { pvp: true, pmode, ...(extra.arena === 'collision' ? { arena: 'collision' } : {}), ...(extra.archon ? { archon: true } : {}) } };
+  return { v: 3, mode: 'pvp', pmode, difficulty: 'hard', seed: seed >>> 0, manual: false, teams, pool: [], opts: { pvp: true, pmode, ...(extra.arena === 'collision' ? { arena: 'collision' } : {}), ...(extra.archon ? { archon: true } : {}),
+    ...(extra.blueprint && typeof validateBlueprint === 'function' ? { blueprint: validateBlueprint(extra.blueprint, { owner: true, secret: true }).bp, arena: 'custom' } : {}) } };
 }
 /** merges both players' input frames for one block into replay entries [step, slot, type, ...args] (same order everywhere) */
 function mergePvpBlock(b, frames) {
@@ -3788,7 +3791,9 @@ function buildBattleConfig(T, hooks = {}) {
   const cfg = { mode: T.mode, difficulty: T.difficulty, seed: T.seed, manual: T.manual, teams: T.teams.map(t => t.map(mk)), infiniteHp: T.mode === 'practice' && !!T.opts.infinite,
     dummy: T.mode === 'practice' && !!T.opts.dummy, roundName: T.opts.roundName, onEnd: hooks.onEnd, replay: hooks.replay, headless: hooks.headless,
     pvp: T.mode === 'pvp', pmode: T.pmode || 'duel', me: hooks.me, net: hooks.net, ranked: !!hooks.ranked, adminTest: !!(T.opts && T.opts.adminTest), godTest: !!(T.opts && T.opts.godTest),
-    arena: T.opts && T.opts.arena === 'collision' ? 'collision' : null, archon: !!(T.opts && T.opts.archon) };
+    arena: T.opts && T.opts.arena === 'collision' && !T.opts.blueprint ? 'collision' : null, archon: !!(T.opts && T.opts.archon),
+    blueprint: T.opts && T.opts.blueprint && typeof validateBlueprint === 'function' ? validateBlueprint(T.opts.blueprint, { owner: true, secret: true }).bp : null };   // 2.10.0 custom arena (validated again)
+  if (cfg.blueprint && T.mode !== 'practice') cfg.sdT = cfg.blueprint.rules.time;
   const pl = T.teams[0][0], diff = T.difficulty;
   const nextFrom = excl => { const c = T.pool.filter(id => !excl.includes(id)); return pick(c.length ? c : T.pool); };
   if (T.mode === 'survival') cfg.checkEnd = B => {

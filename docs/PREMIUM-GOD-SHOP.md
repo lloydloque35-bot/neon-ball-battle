@@ -6,6 +6,10 @@
 > **2.9.0:** the same shop also sells **FATE NOTE BALL (PHP 99)**, with the same verified QR and PayMongo payments. The two
 > other Reality Gods (The Void Below, The Absolute Above) are bought with **50,000 coins** instead. See
 > [REALITY-2.9.0.md](REALITY-2.9.0.md).
+>
+> **2.10.0:** the same shop also sells **THE ARENA GOD BALL (PHP 999, one time)**, with the same verified QR and PayMongo
+> payments. The purchase also gives its 5 exclusive cosmetics (title, aura, trail, hit and victory effects), once. See
+> [ARENA-GOD-2.10.0.md](ARENA-GOD-2.10.0.md).
 
 There are two new **Supreme Premium God Balls**. You buy them once in Philippine pesos and own them forever on your account.
 
